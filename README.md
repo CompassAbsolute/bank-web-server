@@ -151,14 +151,77 @@ The `ETag` is the file size plus its full-precision change time, so two same-siz
 
 HTTPS via `node:tls` · secure-by-default headers · per-IP rate limiting · request IDs · hash-chained tamper-evident audit log · HMAC request signing · slowloris defence · health checks and graceful shutdown.
 
-## Run
+## Set it up and use it
 
-Requires Node.js 20+.
+You only need Node.js. There is nothing else to install: the server has no dependencies.
+
+### 1. Install Node.js
+
+Download the **LTS** version (20 or newer) from [nodejs.org](https://nodejs.org) and install it. Then open a terminal (on Windows: PowerShell; on macOS: Terminal) and check it worked:
 
 ```sh
-npm start -- --port 8080 --root ./public
-curl -i http://localhost:8080/
+node --version
 ```
+
+You should see `v20` or higher.
+
+### 2. Get the code
+
+With Git:
+
+```sh
+git clone https://github.com/CompassAbsolute/bank-web-server.git
+cd bank-web-server
+```
+
+Without Git: on the GitHub page click **Code → Download ZIP**, unzip it, and open a terminal in the unzipped folder.
+
+### 3. Check everything works
+
+```sh
+npm test
+```
+
+All tests should pass (`fail 0`). On macOS and Linux a few Windows-only tests show as skipped; that's expected.
+
+### 4. Start the server
+
+```sh
+npm start
+```
+
+You'll see `Listening on http://localhost:8080`. Open [http://localhost:8080](http://localhost:8080) in your browser to see the sample page. Try [http://localhost:8080/hello/world](http://localhost:8080/hello/world) for a small JSON reply.
+
+Press **Ctrl+C** in the terminal to stop it.
+
+### 5. Serve your own website
+
+Put your site's files (an `index.html`, images, CSS, scripts) in a folder, then point the server at it:
+
+```sh
+npm start -- --root path/to/your-site
+```
+
+Options:
+
+| Option | Default | What it does |
+|---|---|---|
+| `--root` | `./public` | Folder of files to serve. Must exist and be a folder. |
+| `--port` | `8080` | Port to listen on (0–65535). |
+
+Files and folders whose names start with a dot (like `.env` or `.git`) are never served, so keep secrets there or outside the folder.
+
+### Troubleshooting
+
+| Message | What to do |
+|---|---|
+| `Port 8080 is already in use` | Another program uses that port. Stop it, or run `npm start -- --port 8081`. |
+| `Static root folder not found` | The `--root` path is wrong. Check the spelling, or use the full path. |
+| `Static root is not a folder` | `--root` points at a file. Point it at the folder that contains the file. |
+| `'npm' is not recognized` / `command not found` | Node.js isn't installed or the terminal was opened before installing. Reinstall Node.js and open a new terminal. |
+| `403 Forbidden` in the browser | The file is hidden (name starts with a dot) or outside the root folder. That's the security rules working. |
+
+> **Before using it for real customers:** this is a portfolio project in progress. HTTPS, rate limiting and the other bank protections in the [roadmap](PLAN.md) aren't built yet, so run it locally or behind a proper HTTPS proxy, not directly on the internet.
 
 ## Test
 
