@@ -1,8 +1,10 @@
 # bank-web-server
 
+[![test](https://github.com/CompassAbsolute/bank-web-server/actions/workflows/test.yml/badge.svg)](https://github.com/CompassAbsolute/bank-web-server/actions/workflows/test.yml)
+
 An HTTP/1.1 server written from raw TCP sockets in Node.js — no `node:http`, no third-party dependencies — hardened for banking-style workloads.
 
-> **Status:** work in progress. Milestones 1–3 (parser, raw TCP server, router, static files) are done. See [PLAN.md](PLAN.md) for the roadmap.
+> **Status:** work in progress. Milestones 1–3 (parser, raw TCP server, router, static files) are done. Milestone 4 (keep-alive, timeouts, chunked responses) is next, on hold for now. See [PLAN.md](PLAN.md) for the roadmap.
 
 ## Why
 
@@ -15,7 +17,10 @@ Frameworks hide the protocol. This project implements it directly so every secur
 - Request-smuggling defences: conflicting `Content-Length`, `Transfer-Encoding` on requests, obsolete header folding
 - Header-injection-safe response serialization
 - Router with `:param` and `*rest` paths, `404`, and `405` + `Allow`
-- Static files with MIME types, `ETag`/`304`, and layered path-traversal defences (`403`)
+- Static files with MIME types, `index.html`, folder redirects, `ETag`/`304`, and cheap `HEAD`
+- Layered path-traversal defences (`403`): segment checks, dot-names, root containment, and a second check on the real path that defeats symlinks and Windows short names (`GIT~1`)
+- Startup refuses a missing or non-folder `--root`
+- Tested in CI on Linux and Windows, Node 20 and 24
 - Handler errors mapped to `500` without leaking details
 
 ## How it works
@@ -73,7 +78,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     A[Request path] --> B[Next registered route]
-    B --> C{Fixed segments match<br/>and same length?}
+    B --> C{"Fixed segments match?<br/>same length, or *rest takes the remainder"}
     C -- no --> B
     C -- yes --> D{"Decode params: valid escapes,<br/>no / \ NUL . .."}
     D -- no --> E400[400 Malformed path]
@@ -98,7 +103,7 @@ flowchart TD
     B -- no --> E500[500, logged]
     B -- yes --> C{Status 1xx / 204 / 304?}
     C -- yes --> D[No body, no Content-Length]
-    C -- no --> E[Content-Length from body bytes]
+    C -- no --> E["Content-Length from body bytes<br/>(HEAD keeps the handler's declared length)"]
     D --> F{Any header value<br/>contains CR or LF?}
     E --> F
     F -- yes --> E500
@@ -115,6 +120,8 @@ A handler that throws is also answered with `500`; error details go to the log, 
 
 Mounted last as `router.get('/*path', serveStatic(root))`, so API routes win. The router has already rejected `..`, `/`, `\` and NUL in every segment.
 
+At startup the root must exist and be a folder, or the server exits with a clear message. Its real path is taken with the OS-native `realpath`, the same one used per request, so paths compare correctly whatever case or short name `--root` was given in.
+
 ```mermaid
 flowchart TD
     A[params.path from router] --> B{"Any segment starts with a dot,<br/>or is a Windows device name?"}
@@ -122,19 +129,23 @@ flowchart TD
     B -- no --> C{Resolved path<br/>inside root?}
     C -- no --> E403
     C -- yes --> D{Exists?}
-    D -- no --> E404[404 Not Found]
+    D -- "no, or name too long" --> E404[404 Not Found]
     D -- directory --> F{URL ends with /?}
-    F -- no --> R301[301 to /path/]
+    F -- no --> R301["301 to /path/<br/>segments encoded, query kept"]
     F -- yes --> G[Use index.html]
     G --> D2{index.html exists?}
     D2 -- no --> E404
     D2 -- yes --> H
-    D -- file --> H{Real path after symlinks<br/>still inside root?}
+    D -- file --> H{"Real path, after symlinks and<br/>short names, inside root<br/>and free of dot-names?"}
     H -- no --> E403
     H -- yes --> I{If-None-Match<br/>equals ETag?}
     I -- yes --> R304[304 Not Modified]
-    I -- no --> OK[200 + file, MIME type, ETag, nosniff]
+    I -- no --> J{HEAD?}
+    J -- yes --> RH[200 headers with file size, file not read]
+    J -- no --> OK[200 + file read from the checked real path<br/>MIME type, ETag, nosniff]
 ```
+
+The `ETag` is the file size plus its full-precision change time, so two same-size edits within one millisecond still differ.
 
 ## Roadmap (bank track)
 
@@ -154,6 +165,8 @@ curl -i http://localhost:8080/
 ```sh
 npm test
 ```
+
+CI runs the same command on Linux and Windows with Node 20 and 24. A few tests are OS-specific (Windows short names, device names, path case) and are skipped on the other OS.
 
 ## License
 
