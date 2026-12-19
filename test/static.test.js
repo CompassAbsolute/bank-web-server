@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, symlink, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRouter } from '../src/router.js';
@@ -151,4 +151,19 @@ test('root spelled in another case still serves files', { skip: process.platform
   const r = createRouter().get('/*path', serveStatic(path.join(base, 'public').toLowerCase()));
   const res = await r.handle({ method: 'GET', path: '/', query: new URLSearchParams(), headers: {}, body: Buffer.alloc(0) });
   assert.equal(res.status, 200);
+});
+
+test('a file as root is refused at construction', () => {
+  assert.throws(() => serveStatic(path.join(base, 'outside.txt')), /Static root is not a folder/);
+});
+
+test('ETag changes for same-size edits less than a millisecond apart', async () => {
+  const f = path.join(base, 'public', 'tick.txt');
+  await writeFile(f, 'a');
+  await utimes(f, 1700000000, 1700000000.0001);
+  const one = (await get('/tick.txt')).headers.etag;
+  await writeFile(f, 'b');
+  await utimes(f, 1700000000, 1700000000.0002);
+  const two = (await get('/tick.txt')).headers.etag;
+  assert.notEqual(one, two);
 });

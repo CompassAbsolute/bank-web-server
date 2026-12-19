@@ -1,7 +1,7 @@
 // Static file handler. Mount it last: router.get('/*path', serveStatic(root)).
 // The router has already decoded and checked every segment of params.path.
 import { stat, readFile, realpath } from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { text } from './router.js';
 
@@ -50,6 +50,8 @@ export function serveStatic(root) {
   } catch {
     throw new Error(`Static root folder not found: ${rootDir}`);
   }
+  // A file as root would be served to everyone at "/" (e.g. a typo like --root .env).
+  if (!statSync(rootReal).isDirectory()) throw new Error(`Static root is not a folder: ${rootDir}`);
 
   return async ({ method, params, path: reqPath, query, headers }) => {
     const rel = params.path ?? '';
@@ -59,7 +61,7 @@ export function serveStatic(root) {
     let file = path.resolve(rootDir, rel);
     if (!inside(rootDir, file)) return text(403, 'Forbidden'); // e.g. "C:" segments on Windows
 
-    let info;
+    let info, real;
     try {
       info = await stat(file);
       if (info.isDirectory()) {
@@ -75,7 +77,7 @@ export function serveStatic(root) {
       if (!info.isFile()) return text(404, 'Not Found');
       // Recheck on the real path: symlinks may point anywhere, and Windows short names
       // (GIT~1 for .git, ENV~1 for .env) dodge the dot check above.
-      const real = await realpath(file);
+      real = await realpath(file);
       if (!inside(rootReal, real) || path.relative(rootReal, real).split(path.sep).some(unsafeName)) {
         return text(403, 'Forbidden');
       }
@@ -84,7 +86,8 @@ export function serveStatic(root) {
       throw err;
     }
 
-    const etag = `"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+    // Full-precision mtime: two same-size edits in one millisecond still get different ETags.
+    const etag = `"${info.size.toString(16)}-${info.mtimeMs.toString(16)}"`;
     const common = { etag, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' };
     const match = headers['if-none-match'];
     if (match && (match.trim() === '*' || match.split(',').some((t) => t.trim().replace(/^W\//, '') === etag))) {
@@ -95,6 +98,6 @@ export function serveStatic(root) {
     // HEAD: size is known from stat, so skip reading the file (server sends headers only).
     if (method === 'HEAD') return { status: 200, headers: { ...common, 'content-type': type, 'content-length': info.size }, body: '' };
     // shortcut: whole file read into memory; switch to streaming once chunked responses land (milestone 4).
-    return { status: 200, headers: { ...common, 'content-type': type }, body: await readFile(file) };
+    return { status: 200, headers: { ...common, 'content-type': type }, body: await readFile(real) }; // read the path that was checked
   };
 }
