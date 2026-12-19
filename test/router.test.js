@@ -34,7 +34,7 @@ test('404 for unknown paths, including extra segments', async () => {
 test('405 with Allow header when the path exists for other methods', async () => {
   const res = await router.handle(req('PUT', '/accounts/1'));
   assert.equal(res.status, 405);
-  assert.equal(res.headers.allow, 'GET, DELETE');
+  assert.equal(res.headers.allow, 'GET, HEAD, DELETE');
 });
 
 test('400 on malformed percent-encoding', async () => {
@@ -44,4 +44,21 @@ test('400 on malformed percent-encoding', async () => {
 test('helpers set content types', () => {
   assert.match(json(200, {}).headers['content-type'], /application\/json/);
   assert.match(text(200, '').headers['content-type'], /text\/plain/);
+});
+
+test('rejects params that decode to path separators or NUL', async () => {
+  for (const bad of ['..%2F..%2Fsecret', 'a%5Cb', 'a%00b']) {
+    assert.equal((await router.handle(req('GET', `/accounts/${bad}`))).status, 400, bad);
+  }
+});
+
+test('HEAD runs the GET route', async () => {
+  const res = await router.handle(req('HEAD', '/accounts/5'));
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { id: '5' });
+});
+
+test('bad escape on a non-matching path is 404, not 400', async () => {
+  const r = createRouter().get('/:lang/about', () => text(200, 'ok'));
+  assert.equal((await r.handle(req('GET', '/%ZZ/contact'))).status, 404);
 });

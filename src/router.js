@@ -22,13 +22,21 @@ export function createRouter() {
     return router;
   };
 
-  // Returns params if the path fits the pattern, else null. Throws URIError on bad escapes.
+  // Returns params if the path fits the pattern, else null. Throws URIError on bad escapes
+  // or on decoded values that could escape a path ("/", "\", NUL).
+  // Note: empty segments are dropped, so "//a///b" matches "/a/b"; access rules must match on params, not raw paths.
   const match = (segments, parts) => {
     if (segments.length !== parts.length) return null;
+    // Fixed segments first, so an unrelated bad escape yields 404, not 400.
+    for (let i = 0; i < segments.length; i++) {
+      if (!segments[i].startsWith(':') && segments[i] !== parts[i]) return null;
+    }
     const params = {};
     for (let i = 0; i < segments.length; i++) {
-      if (segments[i].startsWith(':')) params[segments[i].slice(1)] = decodeURIComponent(parts[i]);
-      else if (segments[i] !== parts[i]) return null;
+      if (!segments[i].startsWith(':')) continue;
+      const value = decodeURIComponent(parts[i]);
+      if (/[/\\\0]/.test(value)) throw new URIError('Unsafe path parameter');
+      params[segments[i].slice(1)] = value;
     }
     return params;
   };
@@ -42,11 +50,15 @@ export function createRouter() {
       try {
         params = match(route.segments, parts);
       } catch {
-        return text(400, 'Malformed path encoding');
+        return text(400, 'Malformed path');
       }
       if (!params) continue;
-      if (route.method === req.method) return route.handler({ ...req, params });
+      // HEAD runs the GET route; the server drops the body.
+      if (route.method === req.method || (req.method === 'HEAD' && route.method === 'GET')) {
+        return route.handler({ ...req, params });
+      }
       allowed.add(route.method);
+      if (route.method === 'GET') allowed.add('HEAD');
     }
     if (allowed.size) return text(405, 'Method Not Allowed', { allow: [...allowed].join(', ') });
     return text(404, 'Not Found');

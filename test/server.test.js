@@ -7,6 +7,8 @@ let server, port;
 before(async () => {
   server = createServer(async (req) => {
     if (req.path === '/boom') throw new Error('handler failure');
+    if (req.path === '/empty') return undefined;
+    if (req.path === '/nocontent') return { status: 204, headers: { 'content-length': 5 }, body: 'ignored' };
     return { status: 200, headers: { 'Content-Type': 'text/plain' }, body: `${req.method} ${req.path} ${req.body}` };
   });
   await new Promise((r) => server.listen(0, r));
@@ -47,4 +49,23 @@ test('500 when the handler throws', async (t) => {
 
 test('serializeResponse refuses header injection', () => {
   assert.throws(() => serializeResponse({ headers: { 'X-A': 'ok\r\nSet-Cookie: evil' } }));
+});
+
+test('HEAD returns GET headers with no body', async () => {
+  const res = await raw('HEAD /x HTTP/1.1\r\nHost: x\r\n\r\n');
+  assert.match(res, /^HTTP\/1\.1 200 OK\r\n/);
+  assert.match(res, /content-length: 8\r\n/); // length of "HEAD /x "
+  assert.ok(res.endsWith('\r\n\r\n'));
+});
+
+test('204 carries no Content-Length and no body', async () => {
+  const res = await raw('GET /nocontent HTTP/1.1\r\nHost: x\r\n\r\n');
+  assert.match(res, /^HTTP\/1\.1 204 No Content\r\n/);
+  assert.doesNotMatch(res, /content-length/i);
+  assert.ok(res.endsWith('\r\n\r\n'));
+});
+
+test('500 when the handler returns nothing', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  assert.match(await raw('GET /empty HTTP/1.1\r\nHost: x\r\n\r\n'), /^HTTP\/1\.1 500 /);
 });
