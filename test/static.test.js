@@ -146,3 +146,9 @@ test('HEAD skips reading the file but reports its size', async () => {
 test('serves wasm with its own type', async () => {
   assert.equal((await get('/app.wasm')).headers['content-type'], 'application/wasm');
 });
+
+test('root spelled in another case still serves files', { skip: process.platform !== 'win32' }, async () => {
+  const r = createRouter().get('/*path', serveStatic(path.join(base, 'public').toLowerCase()));
+  const res = await r.handle({ method: 'GET', path: '/', query: new URLSearchParams(), headers: {}, body: Buffer.alloc(0) });
+  assert.equal(res.status, 200);
+});

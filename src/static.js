@@ -45,7 +45,8 @@ export function serveStatic(root) {
   const rootDir = path.resolve(root);
   let rootReal;
   try {
-    rootReal = realpathSync(rootDir); // fail at startup, not mid-request
+    // .native matches fs/promises realpath (canonical case, long names); the JS version keeps the input spelling.
+    rootReal = realpathSync.native(rootDir); // fail at startup, not mid-request
   } catch {
     throw new Error(`Static root folder not found: ${rootDir}`);
   }
