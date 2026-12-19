@@ -1,4 +1,4 @@
-# Web server: plan
+# Bank web server: plan
 
 An HTTP/1.1 web server built from raw TCP sockets (`node:net`) in Node.js (ESM JavaScript, zero third-party runtime dependencies), without using `node:http`.
 
@@ -11,7 +11,7 @@ An HTTP/1.1 web server built from raw TCP sockets (`node:net`) in Node.js (ESM J
 - **Connections:** Persistent `keep-alive` connections, `Connection: close`, and idle socket timeouts.
 - **Streaming:** `Transfer-Encoding: chunked` response support.
 - **CLI:** `node src/cli.js --port 8080 --root ./public`.
-- **Left out:** HTTP/2, WebSockets, brotli. (TLS and gzip move into the bank and hotel tracks.)
+- **Left out:** HTTP/2, WebSockets, brotli. (TLS moves into the bank track; the hotel variant lives in a separate repo.)
 
 ## Milestones
 
@@ -21,14 +21,13 @@ Each milestone ends with `node --test` passing and one commit.
 2. **Router & response helpers.** Match method + path with `:param` extraction, `404 Not Found`, and `405 Method Not Allowed`. Done when routing and parameter tests pass.
 3. **Static file server & path safety.** Serve files from `--root` with MIME mapping, `ETag`/`304`, and strict rejection of `..` / out-of-root escapes (`403`). Done when traversal and static file tests pass.
 4. **Keep-alive, timeouts & chunked encoding.** Reuse a single TCP socket across multiple sequential requests, close idle sockets on timeout, and support `Transfer-Encoding: chunked`. Done when multi-request socket and chunked tests pass.
-5. **Bank track (primary).** HTTPS via `node:tls`; secure-by-default headers (HSTS, CSP, `X-Frame-Options`, `nosniff`); per-IP rate limiting (`429`); request IDs; hash-chained tamper-evident audit log with a verifier; strict header/body/time limits (slowloris defence); HMAC request signing; `/healthz`, `/readyz` and graceful shutdown. Demo: mock account-balance API with signed requests and an audit-log verification page. Done when security, rate-limit, audit-chain and TLS tests pass.
-6. **Hotel track (secondary).** Gzip via `node:zlib`; `Cache-Control` for assets; `Range` requests (`206`) for video; Server-Sent Events for live room availability; idempotency keys so a double-submitted booking creates one reservation. Demo: small fictional hotel site with a live availability board. Done when compression, range, SSE and idempotency tests pass.
-7. **Portfolio finish.** `README.md` with architecture diagram and local benchmark script, example static site, and license.
+5. **Bank track.** HTTPS via `node:tls`; secure-by-default headers (HSTS, CSP, `X-Frame-Options`, `nosniff`); per-IP rate limiting (`429`); request IDs; hash-chained tamper-evident audit log with a verifier; strict header/body/time limits (slowloris defence); HMAC request signing; `/healthz`, `/readyz` and graceful shutdown. Demo: mock account-balance API with signed requests and an audit-log verification page. Done when security, rate-limit, audit-chain and TLS tests pass.
+6. **Portfolio finish.** `README.md` with architecture diagram and local benchmark script, example static site, and license.
 
 ## Layout
 
 ```text
-web-server/
+bank-web-server/
   src/
     cli.js
     server.js
