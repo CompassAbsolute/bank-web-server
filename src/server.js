@@ -12,7 +12,8 @@ export function serializeResponse({ status = 200, headers = {}, body = '' }, { h
   const payload = bodiless ? Buffer.alloc(0) : Buffer.isBuffer(body) ? body : Buffer.from(String(body));
   const all = { date: new Date().toUTCString(), ...lowerKeys(headers) };
   if (bodiless) delete all['content-length'];
-  else all['content-length'] = payload.length;
+  // HEAD may declare the GET length without a body; otherwise the real body length always wins.
+  else if (!(headOnly && 'content-length' in all)) all['content-length'] = payload.length;
   let head = `HTTP/1.1 ${status} ${STATUS_CODES[status] ?? 'Unknown'}\r\n`;
   for (const [k, v] of Object.entries(all)) {
     if (/[\r\n]/.test(String(v))) throw new Error(`Header injection in ${k}`);

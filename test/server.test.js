@@ -8,6 +8,7 @@ before(async () => {
   server = createServer(async (req) => {
     if (req.path === '/boom') throw new Error('handler failure');
     if (req.path === '/empty') return undefined;
+    if (req.path === '/sized') return { status: 200, headers: { 'content-length': 42 }, body: req.method === 'HEAD' ? '' : 'short' };
     if (req.path === '/nocontent') return { status: 204, headers: { 'content-length': 5 }, body: 'ignored' };
     return { status: 200, headers: { 'Content-Type': 'text/plain' }, body: `${req.method} ${req.path} ${req.body}` };
   });
@@ -68,4 +69,9 @@ test('204 carries no Content-Length and no body', async () => {
 test('500 when the handler returns nothing', async (t) => {
   t.mock.method(console, 'error', () => {});
   assert.match(await raw('GET /empty HTTP/1.1\r\nHost: x\r\n\r\n'), /^HTTP\/1\.1 500 /);
+});
+
+test('HEAD keeps a declared Content-Length; GET always uses the real body length', async () => {
+  assert.match(await raw('HEAD /sized HTTP/1.1\r\nHost: x\r\n\r\n'), /content-length: 42\r\n/);
+  assert.match(await raw('GET /sized HTTP/1.1\r\nHost: x\r\n\r\n'), new RegExp(`content-length: ${Buffer.byteLength('short')}\r\n`));
 });

@@ -21,11 +21,14 @@ before(async () => {
   await writeFile(path.join(root, '.env'), 'SECRET=1');
   await writeFile(path.join(root, '.git', 'config'), 'secret');
   await writeFile(path.join(base, 'outside.txt'), 'outside');
+  await mkdir(path.join(root, '日本'));
+  await writeFile(path.join(root, 'app.wasm'), 'w');
   router = createRouter().get('/*path', serveStatic(root));
 });
 after(() => rm(base, { recursive: true, force: true }));
 
-const get = (p, headers = {}, method = 'GET') => router.handle({ method, path: p, headers, body: Buffer.alloc(0) });
+const get = (p, headers = {}, method = 'GET', query = new URLSearchParams()) =>
+  router.handle({ method, path: p, query, headers, body: Buffer.alloc(0) });
 
 test('serves index.html at / with the right type', async () => {
   const res = await get('/');
@@ -100,4 +103,46 @@ test('HEAD works; other methods get 405', async () => {
   const res = await get('/', {}, 'POST');
   assert.equal(res.status, 405);
   assert.equal(res.headers.allow, 'GET, HEAD');
+});
+
+test('Windows short names cannot reach hidden files', async (t) => {
+  if (process.platform !== 'win32') return t.skip('Windows only');
+  const r = await get('/GIT~1/config');
+  if (r.status === 404) return t.skip('8.3 short names disabled on this volume');
+  assert.equal(r.status, 403);
+  assert.equal((await get('/ENV~1')).status, 403);
+});
+
+test('symlink to a hidden file inside the root is forbidden', async (t) => {
+  try {
+    await symlink(path.join(base, 'public', '.env'), path.join(base, 'public', 'innocent.txt'));
+  } catch (e) {
+    if (e.code === 'EPERM') return t.skip('symlinks need extra rights on this OS');
+    throw e;
+  }
+  assert.equal((await get('/innocent.txt')).status, 403);
+});
+
+test('missing root folder fails at construction with a clear message', () => {
+  assert.throws(() => serveStatic(path.join(base, 'nope')), /Static root folder not found/);
+});
+
+test('overlong file names are 404, not 500', async () => {
+  assert.equal((await get('/' + 'a'.repeat(300))).status, 404);
+});
+
+test('redirect encodes non-ASCII names and keeps the query', async () => {
+  const r = await get('/%E6%97%A5%E6%9C%AC', {}, 'GET', new URLSearchParams('ref=email&x=1'));
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.location, '/%E6%97%A5%E6%9C%AC/?ref=email&x=1');
+});
+
+test('HEAD skips reading the file but reports its size', async () => {
+  const r = await get('/css/site.css', {}, 'HEAD');
+  assert.equal(r.body, '');
+  assert.equal(r.headers['content-length'], Buffer.byteLength('body{}'));
+});
+
+test('serves wasm with its own type', async () => {
+  assert.equal((await get('/app.wasm')).headers['content-type'], 'application/wasm');
 });

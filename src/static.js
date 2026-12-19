@@ -1,6 +1,7 @@
 // Static file handler. Mount it last: router.get('/*path', serveStatic(root)).
 // The router has already decoded and checked every segment of params.path.
 import { stat, readFile, realpath } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { text } from './router.js';
 
@@ -22,6 +23,11 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.pdf': 'application/pdf',
   '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.wasm': 'application/wasm',
+  '.xml': 'application/xml',
+  '.webmanifest': 'application/manifest+json',
+  '.map': 'application/json',
 };
 
 // Windows device names (CON, NUL, COM1…) open devices, not files; reading one can hang.
@@ -29,17 +35,25 @@ const WIN_DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 
 const inside = (root, p) => p === root || p.startsWith(root + path.sep);
 
+// shortcut: every dot-name is refused (.env, .git, also .well-known); allow-list one if a site needs it.
+const unsafeName = (n) => n.startsWith('.') || (process.platform === 'win32' && WIN_DEVICE.test(n));
+
+// Errors that just mean "no such file here" (ENAMETOOLONG: >255-byte names on Linux).
+const NOT_FOUND = new Set(['ENOENT', 'ENOTDIR', 'ENAMETOOLONG', 'EINVAL']);
+
 export function serveStatic(root) {
   const rootDir = path.resolve(root);
-  const rootReal = realpath(rootDir); // resolved once; a missing root fails loudly on first request
+  let rootReal;
+  try {
+    rootReal = realpathSync(rootDir); // fail at startup, not mid-request
+  } catch {
+    throw new Error(`Static root folder not found: ${rootDir}`);
+  }
 
-  return async ({ params, path: reqPath, headers }) => {
+  return async ({ method, params, path: reqPath, query, headers }) => {
     const rel = params.path ?? '';
     const names = rel ? rel.split('/') : [];
-    // shortcut: every dot-name is refused (.env, .git, also .well-known); allow-list one if a site needs it.
-    if (names.some((n) => n.startsWith('.') || (process.platform === 'win32' && WIN_DEVICE.test(n)))) {
-      return text(403, 'Forbidden');
-    }
+    if (names.some(unsafeName)) return text(403, 'Forbidden');
 
     let file = path.resolve(rootDir, rel);
     if (!inside(rootDir, file)) return text(403, 'Forbidden'); // e.g. "C:" segments on Windows
@@ -49,15 +63,23 @@ export function serveStatic(root) {
       info = await stat(file);
       if (info.isDirectory()) {
         // Redirect "/docs" to "/docs/" so relative links resolve; built from rel, so "//evil.com" can't become an open redirect.
-        if (!reqPath.endsWith('/')) return text(301, 'Moved Permanently', { location: `/${rel}/` });
+        if (!reqPath.endsWith('/')) {
+          const qs = query?.toString();
+          const location = `/${names.map(encodeURIComponent).join('/')}${rel ? '/' : ''}${qs ? `?${qs}` : ''}`;
+          return text(301, 'Moved Permanently', { location });
+        }
         file = path.join(file, 'index.html');
         info = await stat(file);
       }
       if (!info.isFile()) return text(404, 'Not Found');
-      // Symlinks may point anywhere; the real target must still be under the real root.
-      if (!inside(await rootReal, await realpath(file))) return text(403, 'Forbidden');
+      // Recheck on the real path: symlinks may point anywhere, and Windows short names
+      // (GIT~1 for .git, ENV~1 for .env) dodge the dot check above.
+      const real = await realpath(file);
+      if (!inside(rootReal, real) || path.relative(rootReal, real).split(path.sep).some(unsafeName)) {
+        return text(403, 'Forbidden');
+      }
     } catch (err) {
-      if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return text(404, 'Not Found');
+      if (NOT_FOUND.has(err.code)) return text(404, 'Not Found');
       throw err;
     }
 
@@ -68,11 +90,10 @@ export function serveStatic(root) {
       return { status: 304, headers: common, body: '' };
     }
 
-    return {
-      status: 200,
-      // shortcut: whole file read into memory; switch to streaming once chunked responses land (milestone 4).
-      body: await readFile(file),
-      headers: { ...common, 'content-type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream' },
-    };
+    const type = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+    // HEAD: size is known from stat, so skip reading the file (server sends headers only).
+    if (method === 'HEAD') return { status: 200, headers: { ...common, 'content-type': type, 'content-length': info.size }, body: '' };
+    // shortcut: whole file read into memory; switch to streaming once chunked responses land (milestone 4).
+    return { status: 200, headers: { ...common, 'content-type': type }, body: await readFile(file) };
   };
 }
