@@ -1,0 +1,4 @@
+#!/bin/sh
+# Credit every commit to DiNeoVinci's GitHub account as well (adds the trailer once).
+git interpret-trailers --in-place --if-exists addIfDifferent \
+  --trailer "Co-authored-by: DiNeoVinci <367493968+DiNeoVinci@users.noreply.github.com>" "$1"

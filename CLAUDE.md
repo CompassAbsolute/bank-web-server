@@ -11,3 +11,4 @@ Zero-dependency HTTP/1.1 server on `node:net`. Run `npm test` (same command as C
 | Tests derive expected byte counts with `Buffer.byteLength`, never hand-counted. | Convention in `test/server.test.js` |
 | Line endings are LF. | `.gitattributes` (`eol=lf`) |
 | Tests must pass on Node 20 and 24. | `.github/workflows/test.yml` |
+| Every commit credits DiNeoVinci with a `Co-authored-by` trailer. | `.githooks/prepare-commit-msg` (run `git config core.hooksPath .githooks` once per clone) |

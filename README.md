@@ -17,6 +17,99 @@ Frameworks hide the protocol. This project implements it directly so every secur
 - Router with `:param` paths, `404`, and `405` + `Allow`
 - Handler errors mapped to `500` without leaking details
 
+## How it works
+
+### 1. Request lifecycle
+
+One TCP connection, one request (keep-alive arrives in milestone 4).
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as server.js (node:net)
+    participant P as parser.js
+    participant R as router.js
+    participant H as Route handler
+    C->>S: TCP bytes (any chunk sizes)
+    loop until a full request is buffered
+        S->>P: parseRequest(buffer)
+        P-->>S: null (need more bytes)
+    end
+    P-->>S: request
+    S->>R: router.handle(request)
+    R->>H: handler({ ...request, params })
+    H-->>R: { status, headers, body }
+    R-->>S: response
+    S->>S: serializeResponse()
+    S-->>C: HTTP/1.1 response, then close
+```
+
+### 2. Parsing a request (`src/parser.js`)
+
+```mermaid
+flowchart TD
+    A[Bytes received so far] --> B{Blank line<br/>end of headers?}
+    B -- no --> B1{Over 16 KB?}
+    B1 -- yes --> E431[431 Header too large]
+    B1 -- no --> W[Wait for more bytes]
+    B -- yes --> C{Request line valid?<br/>METHOD /target HTTP/1.x}
+    C -- bad --> E400[400 Bad Request]
+    C -- HTTP/2 etc --> E505[505 Version not supported]
+    C -- ok --> D{Headers valid?<br/>no folding, no CR/LF/NUL,<br/>Host present}
+    D -- no --> E400
+    D -- yes --> F{Transfer-Encoding<br/>present?}
+    F -- yes --> E501[501 Not implemented<br/>blocks CL/TE smuggling]
+    F -- no --> G{Content-Length<br/>one clean number?}
+    G -- conflicting or invalid --> E400
+    G -- over 1 MB --> E413[413 Body too large]
+    G -- ok --> H{Whole body<br/>arrived?}
+    H -- no --> W
+    H -- yes --> OK[Request object<br/>method, path, query, headers, body]
+```
+
+### 3. Routing (`src/router.js`)
+
+```mermaid
+flowchart TD
+    A[Request path] --> B[Next registered route]
+    B --> C{Fixed segments match<br/>and same length?}
+    C -- no --> B
+    C -- yes --> D{"Decode params: valid escapes,<br/>no / \ NUL . .."}
+    D -- no --> E400[400 Malformed path]
+    D -- yes --> E{Method matches?}
+    E -- yes --> RUN[Run handler with params]
+    E -- "HEAD request, GET route" --> F[Remember GET as HEAD fallback]
+    E -- other --> G[Add method to Allow list]
+    F --> B
+    G --> B
+    B -- no routes left --> H{HEAD fallback?}
+    H -- yes --> RUN
+    H -- no --> I{Allow list empty?}
+    I -- no --> E405[405 + Allow header]
+    I -- yes --> E404[404 Not Found]
+```
+
+### 4. Writing the response (`src/server.js`)
+
+```mermaid
+flowchart TD
+    A[Handler result] --> B{Returned anything?}
+    B -- no --> E500[500, logged]
+    B -- yes --> C{Status 1xx / 204 / 304?}
+    C -- yes --> D[No body, no Content-Length]
+    C -- no --> E[Content-Length from body bytes]
+    D --> F{Any header value<br/>contains CR or LF?}
+    E --> F
+    F -- yes --> E500
+    F -- no --> G{Request was HEAD?}
+    G -- yes --> H[Send headers only]
+    G -- no --> I[Send headers + body]
+    H --> J[Close connection]
+    I --> J
+```
+
+A handler that throws is also answered with `500`; error details go to the log, never to the client.
+
 ## Roadmap (bank track)
 
 HTTPS via `node:tls` · secure-by-default headers · per-IP rate limiting · request IDs · hash-chained tamper-evident audit log · HMAC request signing · slowloris defence · health checks and graceful shutdown.
