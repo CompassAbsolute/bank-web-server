@@ -2,7 +2,7 @@
 
 An HTTP/1.1 server written from raw TCP sockets in Node.js — no `node:http`, no third-party dependencies — hardened for banking-style workloads.
 
-> **Status:** work in progress. Milestone 1 (parser + raw TCP server) is done. See [PLAN.md](PLAN.md) for the roadmap.
+> **Status:** work in progress. Milestones 1–2 (parser, raw TCP server, router) are done. See [PLAN.md](PLAN.md) for the roadmap.
 
 ## Why
 
@@ -14,6 +14,7 @@ Frameworks hide the protocol. This project implements it directly so every secur
 - Strict rejection of malformed input: `400`, `413`, `431`, `501`, `505`
 - Request-smuggling defences: conflicting `Content-Length`, `Transfer-Encoding` on requests, obsolete header folding
 - Header-injection-safe response serialization
+- Router with `:param` paths, `404`, and `405` + `Allow`
 - Handler errors mapped to `500` without leaking details
 
 ## Roadmap (bank track)
