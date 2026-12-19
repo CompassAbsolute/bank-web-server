@@ -22,22 +22,30 @@ export function createRouter() {
     return router;
   };
 
+  // Decode one path segment; refuse anything that could escape a directory.
+  const decodeSegment = (part) => {
+    const value = decodeURIComponent(part);
+    if (/[/\\\0]/.test(value) || value === '.' || value === '..') throw new URIError('Unsafe path parameter');
+    return value;
+  };
+
   // Returns params if the path fits the pattern, else null. Throws URIError on bad escapes
-  // or on decoded values that could escape a path ("/", "\", NUL, ".", "..").
+  // or unsafe segments. A final "*name" segment matches the rest of the path (zero or more
+  // segments), each checked like a ":param", joined with "/".
   // Note: empty segments are dropped, so "//a///b" matches "/a/b"; access rules must match on params, not raw paths.
   const match = (segments, parts) => {
-    if (segments.length !== parts.length) return null;
+    const wild = segments.at(-1)?.startsWith('*');
+    const fixed = wild ? segments.length - 1 : segments.length;
+    if (wild ? parts.length < fixed : parts.length !== fixed) return null;
     // Fixed segments first, so an unrelated bad escape yields 404, not 400.
-    for (let i = 0; i < segments.length; i++) {
+    for (let i = 0; i < fixed; i++) {
       if (!segments[i].startsWith(':') && segments[i] !== parts[i]) return null;
     }
     const params = {};
-    for (let i = 0; i < segments.length; i++) {
-      if (!segments[i].startsWith(':')) continue;
-      const value = decodeURIComponent(parts[i]);
-      if (/[/\\\0]/.test(value) || value === '.' || value === '..') throw new URIError('Unsafe path parameter');
-      params[segments[i].slice(1)] = value;
+    for (let i = 0; i < fixed; i++) {
+      if (segments[i].startsWith(':')) params[segments[i].slice(1)] = decodeSegment(parts[i]);
     }
+    if (wild) params[segments.at(-1).slice(1)] = parts.slice(fixed).map(decodeSegment).join('/');
     return params;
   };
 

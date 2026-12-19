@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { createServer } from './server.js';
-import { createRouter, json, text } from './router.js';
+import { createRouter, json } from './router.js';
+import { serveStatic } from './static.js';
 
-const { values } = parseArgs({ options: { port: { type: 'string', default: '8080' } } });
+const { values } = parseArgs({
+  options: { port: { type: 'string', default: '8080' }, root: { type: 'string', default: './public' } },
+});
 const port = Number(values.port);
 
-// Demo routes until static files (milestone 3) and the bank API (milestone 5) land.
+// API routes first; static files catch everything else (bank API lands in milestone 5).
 const router = createRouter()
-  .get('/', () => text(200, 'bank-web-server: raw TCP HTTP/1.1\n'))
-  .get('/hello/:name', ({ params }) => json(200, { hello: params.name }));
+  .get('/hello/:name', ({ params }) => json(200, { hello: params.name }))
+  .get('/*path', serveStatic(values.root));
 
-createServer(router.handle).listen(port, () => console.log(`Listening on http://localhost:${port}`));
+createServer(router.handle).listen(port, () =>
+  console.log(`Listening on http://localhost:${port} (serving ${values.root})`),
+);

@@ -63,6 +63,14 @@ test('bad escape on a non-matching path is 404, not 400', async () => {
   assert.equal((await r.handle(req('GET', '/%ZZ/contact'))).status, 404);
 });
 
+test('*wildcard matches the rest of the path, checking each segment', async () => {
+  const r = createRouter().get('/files/*rest', ({ params }) => text(200, params.rest));
+  assert.equal((await r.handle(req('GET', '/files'))).body, '');
+  assert.equal((await r.handle(req('GET', '/files/a/b%20c'))).body, 'a/b c');
+  assert.equal((await r.handle(req('GET', '/files/a/%2e%2e/b'))).status, 400);
+  assert.equal((await r.handle(req('GET', '/other/a'))).status, 404);
+});
+
 test('an explicit HEAD route wins over the GET fallback', async () => {
   const r = createRouter()
     .get('/x', () => text(200, 'get'))

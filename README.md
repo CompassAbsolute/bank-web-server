@@ -2,7 +2,7 @@
 
 An HTTP/1.1 server written from raw TCP sockets in Node.js — no `node:http`, no third-party dependencies — hardened for banking-style workloads.
 
-> **Status:** work in progress. Milestones 1–2 (parser, raw TCP server, router) are done. See [PLAN.md](PLAN.md) for the roadmap.
+> **Status:** work in progress. Milestones 1–3 (parser, raw TCP server, router, static files) are done. See [PLAN.md](PLAN.md) for the roadmap.
 
 ## Why
 
@@ -14,7 +14,8 @@ Frameworks hide the protocol. This project implements it directly so every secur
 - Strict rejection of malformed input: `400`, `413`, `431`, `501`, `505`
 - Request-smuggling defences: conflicting `Content-Length`, `Transfer-Encoding` on requests, obsolete header folding
 - Header-injection-safe response serialization
-- Router with `:param` paths, `404`, and `405` + `Allow`
+- Router with `:param` and `*rest` paths, `404`, and `405` + `Allow`
+- Static files with MIME types, `ETag`/`304`, and layered path-traversal defences (`403`)
 - Handler errors mapped to `500` without leaking details
 
 ## How it works
@@ -110,6 +111,31 @@ flowchart TD
 
 A handler that throws is also answered with `500`; error details go to the log, never to the client.
 
+### 5. Serving a static file (`src/static.js`)
+
+Mounted last as `router.get('/*path', serveStatic(root))`, so API routes win. The router has already rejected `..`, `/`, `\` and NUL in every segment.
+
+```mermaid
+flowchart TD
+    A[params.path from router] --> B{"Any segment starts with a dot,<br/>or is a Windows device name?"}
+    B -- yes --> E403[403 Forbidden]
+    B -- no --> C{Resolved path<br/>inside root?}
+    C -- no --> E403
+    C -- yes --> D{Exists?}
+    D -- no --> E404[404 Not Found]
+    D -- directory --> F{URL ends with /?}
+    F -- no --> R301[301 to /path/]
+    F -- yes --> G[Use index.html]
+    G --> D2{index.html exists?}
+    D2 -- no --> E404
+    D2 -- yes --> H
+    D -- file --> H{Real path after symlinks<br/>still inside root?}
+    H -- no --> E403
+    H -- yes --> I{If-None-Match<br/>equals ETag?}
+    I -- yes --> R304[304 Not Modified]
+    I -- no --> OK[200 + file, MIME type, ETag, nosniff]
+```
+
 ## Roadmap (bank track)
 
 HTTPS via `node:tls` · secure-by-default headers · per-IP rate limiting · request IDs · hash-chained tamper-evident audit log · HMAC request signing · slowloris defence · health checks and graceful shutdown.
@@ -119,8 +145,8 @@ HTTPS via `node:tls` · secure-by-default headers · per-IP rate limiting · req
 Requires Node.js 20+.
 
 ```sh
-npm start -- --port 8080
-curl -i http://localhost:8080/hello
+npm start -- --port 8080 --root ./public
+curl -i http://localhost:8080/
 ```
 
 ## Test

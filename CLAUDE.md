@@ -7,6 +7,7 @@ Zero-dependency HTTP/1.1 server on `node:net`. Run `npm test` (same command as C
 | Response bytes are built only by `serializeResponse` in `src/server.js`; never `socket.write` a hand-built response. It owns `Content-Length`, bodiless statuses (1xx/204/304), HEAD and header-injection checks. | Architecture (single owner) + `test/server.test.js` |
 | Path params are safe to use as file names: the router rejects decoded `/`, `\`, NUL, `.`, `..` with `400`. Don't decode paths yourself. | `src/router.js` `match` + `test/router.test.js` "rejects params…" |
 | Access rules match on route params, not raw `req.path` (empty segments collapse: `//a///b` = `/a/b`). | Judgment — comment in `src/router.js` |
+| Files are served only through `serveStatic`, mounted last (`router.get('/*path', …)`); never `readFile` a request path yourself. | `src/static.js` + `test/static.test.js` traversal/hidden/symlink tests |
 | Handlers must return a response object; nothing returned is a `500`. | `src/server.js` + test "500 when the handler returns nothing" |
 | Tests derive expected byte counts with `Buffer.byteLength`, never hand-counted. | Convention in `test/server.test.js` |
 | Line endings are LF. | `.gitattributes` (`eol=lf`) |
