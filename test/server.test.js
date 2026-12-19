@@ -34,7 +34,7 @@ const raw = (...pieces) =>
 test('200 OK over raw socket, request split across TCP chunks', async () => {
   const res = await raw('POST /echo HTTP/1.1\r\nHo', 'st: x\r\nContent-Length: 3\r\n\r\nab', 'c');
   assert.match(res, /^HTTP\/1\.1 200 OK\r\n/);
-  assert.match(res, /content-length: 14\r\n/);
+  assert.match(res, new RegExp(`content-length: ${Buffer.byteLength('POST /echo abc')}\r\n`));
   assert.ok(res.endsWith('\r\n\r\nPOST /echo abc'));
 });
 
@@ -54,7 +54,7 @@ test('serializeResponse refuses header injection', () => {
 test('HEAD returns GET headers with no body', async () => {
   const res = await raw('HEAD /x HTTP/1.1\r\nHost: x\r\n\r\n');
   assert.match(res, /^HTTP\/1\.1 200 OK\r\n/);
-  assert.match(res, /content-length: 8\r\n/); // length of "HEAD /x "
+  assert.match(res, new RegExp(`content-length: ${Buffer.byteLength('HEAD /x ')}\r\n`)); // what GET would send
   assert.ok(res.endsWith('\r\n\r\n'));
 });
 

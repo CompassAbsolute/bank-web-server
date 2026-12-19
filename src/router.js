@@ -23,7 +23,7 @@ export function createRouter() {
   };
 
   // Returns params if the path fits the pattern, else null. Throws URIError on bad escapes
-  // or on decoded values that could escape a path ("/", "\", NUL).
+  // or on decoded values that could escape a path ("/", "\", NUL, ".", "..").
   // Note: empty segments are dropped, so "//a///b" matches "/a/b"; access rules must match on params, not raw paths.
   const match = (segments, parts) => {
     if (segments.length !== parts.length) return null;
@@ -35,7 +35,7 @@ export function createRouter() {
     for (let i = 0; i < segments.length; i++) {
       if (!segments[i].startsWith(':')) continue;
       const value = decodeURIComponent(parts[i]);
-      if (/[/\\\0]/.test(value)) throw new URIError('Unsafe path parameter');
+      if (/[/\\\0]/.test(value) || value === '.' || value === '..') throw new URIError('Unsafe path parameter');
       params[segments[i].slice(1)] = value;
     }
     return params;
@@ -45,6 +45,7 @@ export function createRouter() {
   const handle = async (req) => {
     const parts = split(req.path);
     const allowed = new Set();
+    let getForHead = null;
     for (const route of routes) {
       let params;
       try {
@@ -53,13 +54,13 @@ export function createRouter() {
         return text(400, 'Malformed path');
       }
       if (!params) continue;
-      // HEAD runs the GET route; the server drops the body.
-      if (route.method === req.method || (req.method === 'HEAD' && route.method === 'GET')) {
-        return route.handler({ ...req, params });
-      }
+      if (route.method === req.method) return route.handler({ ...req, params });
+      // HEAD falls back to the GET route (server drops the body) unless a HEAD route matches later.
+      if (req.method === 'HEAD' && route.method === 'GET') getForHead ??= () => route.handler({ ...req, params });
       allowed.add(route.method);
       if (route.method === 'GET') allowed.add('HEAD');
     }
+    if (getForHead) return getForHead();
     if (allowed.size) return text(405, 'Method Not Allowed', { allow: [...allowed].join(', ') });
     return text(404, 'Not Found');
   };

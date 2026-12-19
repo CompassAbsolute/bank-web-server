@@ -47,7 +47,7 @@ test('helpers set content types', () => {
 });
 
 test('rejects params that decode to path separators or NUL', async () => {
-  for (const bad of ['..%2F..%2Fsecret', 'a%5Cb', 'a%00b']) {
+  for (const bad of ['..%2F..%2Fsecret', 'a%5Cb', 'a%00b', '..', '%2e%2e', '.']) {
     assert.equal((await router.handle(req('GET', `/accounts/${bad}`))).status, 400, bad);
   }
 });
@@ -61,4 +61,11 @@ test('HEAD runs the GET route', async () => {
 test('bad escape on a non-matching path is 404, not 400', async () => {
   const r = createRouter().get('/:lang/about', () => text(200, 'ok'));
   assert.equal((await r.handle(req('GET', '/%ZZ/contact'))).status, 404);
+});
+
+test('an explicit HEAD route wins over the GET fallback', async () => {
+  const r = createRouter()
+    .get('/x', () => text(200, 'get'))
+    .add('HEAD', '/x', () => text(200, 'head'));
+  assert.equal((await r.handle(req('HEAD', '/x'))).body, 'head');
 });
