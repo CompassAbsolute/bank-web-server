@@ -2,9 +2,13 @@ name: test
 on: [push, pull_request]
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Path handling differs by OS (short names, case, device names, name-length limits),
+    # and the guards for each only run on their own OS, so test on both.
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         node: [20, 24]
     steps:
       - uses: actions/checkout@v4
