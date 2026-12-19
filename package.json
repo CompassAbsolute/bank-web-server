@@ -1,0 +1,9 @@
+{
+  "name": "web-server",
+  "version": "0.1.0",
+  "description": "HTTP/1.1 server built on raw TCP sockets, zero dependencies",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test", "start": "node src/cli.js" },
+  "license": "MIT"
+}
